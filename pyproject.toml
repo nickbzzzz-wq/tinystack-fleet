@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinystack-fleet"
+version = "0.2.0"
+description = "Plan and prepare isolated, feature-sized self-hosted Supabase stacks."
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6.0.1,<7"]
+readme = "README.md"
+license = "MIT"
+keywords = ["supabase", "self-hosted", "docker-compose", "backup", "restore", "postgres"]
+
+[project.urls]
+Homepage = "https://github.com/nickbzzzz-wq/tinystack-fleet"
+Issues = "https://github.com/nickbzzzz-wq/tinystack-fleet/issues"
+
+[project.scripts]
+tinystack-fleet = "tinystack_fleet.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tinystack_fleet*"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]

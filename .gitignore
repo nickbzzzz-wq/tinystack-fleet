@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.ruff_cache/
+.pytest_cache/
+
+# Secrets and generated fleets
+.env
+.env.*
+!.env.example
+fleet-out/
+drill-out/
+generated*/
+upstream/
+.tinystack-*
+
+# Backups and runtime data
+backups/
+*.tar.gz
+*.dump
+volumes/db/data/
+volumes/storage/

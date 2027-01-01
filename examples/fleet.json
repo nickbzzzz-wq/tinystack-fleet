@@ -1,0 +1,8 @@
+{
+  "start_port": 18000,
+  "apps": [
+    {"name": "notes", "features": []},
+    {"name": "chat", "features": ["realtime"]},
+    {"name": "gallery", "features": ["storage", "studio"]}
+  ]
+}
