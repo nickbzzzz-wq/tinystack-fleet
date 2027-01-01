@@ -3,6 +3,8 @@
 **Several small, isolated self-hosted Supabase backends on one server, with backups
 that are checked by actually restoring them.**
 
+![Restore drill: PASS for a good backup, FAIL for a truncated dump and a missing storage file](docs/demo.gif)
+
 ## The problem
 
 Running several small apps with self-hosted Supabase means copying the official
@@ -14,8 +16,10 @@ uploaded files still work.
 **Who it is for:** independent developers and small teams who host a few trusted
 apps, such as mobile app backends, on a single Linux VPS.
 
-> **v0.2 / preview.** Tested with two live apps on Docker; see
-> [VERIFICATION.md](VERIFICATION.md). Review the security notes before exposing a deployment.
+> **v0.2 / preview.** Not ready for production. Tested with two small live apps on
+> one Docker Desktop setup; see [VERIFICATION.md](VERIFICATION.md) and
+> [Preview limitations](#preview-limitations). Review the security notes before
+> exposing a deployment.
 
 ## Features
 
@@ -25,7 +29,7 @@ apps, such as mobile app backends, on a single Linux VPS.
 - **Isolation per app.** Each app has its own PostgreSQL, Docker Compose project,
   network, volumes, passwords and legacy HS256 API keys. Gateways listen on
   loopback only.
-- **No collisions between fleets.** A fleet prefix and a server-side registry keep
+- **No collisions between fleets.** A fleet prefix and a per-user registry keep
   project names and ports unique. `add` adds an app without changing existing keys.
 - **Configuration checks.** `check` detects shared networks, Docker socket mounts,
   public ports, shared or default secrets and loose file permissions.
@@ -37,7 +41,10 @@ apps, such as mobile app backends, on a single Linux VPS.
 
 ## Quick start (about 5 minutes, without image pulls)
 
-Requirements: Python 3.11+, Git, and Docker with the Compose plugin to start stacks.
+Requirements: Python 3.11+ with `venv` and pip, Git, and Docker with the Compose
+plugin to start stacks. On Debian and Ubuntu, if creating the virtual environment
+fails, install the `python3-venv` package. Planning, generating and checking a
+fleet do not need Docker.
 
 ```sh
 git clone https://github.com/nickbzzzz-wq/tinystack-fleet.git
@@ -52,8 +59,23 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -e .
 
-tinystack-fleet plan examples/fleet.json
+# Use the same prefix for plan and init, otherwise plan shows the default ts- names
+tinystack-fleet plan examples/fleet.json --prefix demo
 tinystack-fleet init examples/fleet.json --template upstream/docker --output fleet-out --prefix demo
+tinystack-fleet check fleet-out
+```
+
+`examples/fleet.json` prepares three apps named `notes`, `chat` and `gallery` on
+ports 18000 to 18002. `check` should print
+`Configuration checks passed for 3 projects. No runtime tests performed.`
+If Docker is not available, `init` and `check` warn that they skipped the check
+for existing containers, volumes and networks.
+
+Optionally, add another app and check the fleet again. Existing apps and their
+keys stay unchanged:
+
+```sh
+tinystack-fleet add fleet-out --template upstream/docker --name reports --features storage
 tinystack-fleet check fleet-out
 ```
 
@@ -66,6 +88,12 @@ tinystack-fleet backup fleet-out gallery
 tinystack-fleet verify "$(ls -t fleet-out/backups/gallery/*.tar.gz | head -n 1)"
 tinystack-fleet down fleet-out
 ```
+
+`backup` and `verify` need Docker. `verify` only tests the backup in a temporary
+database; it does not change the running app. `down` stops and removes the
+containers but keeps the data and the registry entries. To remove this disposable test fleet's containers and data volumes and free its names and ports, use `tinystack-fleet down fleet-out --volumes --forget`.
+Deleting the `fleet-out` directory alone does not free its names and ports in the
+registry.
 
 These commands run Docker Compose with an explicit project name, directory,
 compose file and env file, and with a clean environment. Variables left in your
@@ -147,7 +175,7 @@ by verification has its own internal network and no published ports.
 
 | Command | Purpose |
 | --- | --- |
-| `plan MANIFEST` | Show project names, ports and services |
+| `plan MANIFEST [--prefix NAME]` | Show project names, ports and services |
 | `init MANIFEST --template DIR --output DIR [--prefix NAME]` | Create a new fleet |
 | `add FLEET --template DIR --name APP [--features ...]` | Add an app without changing existing keys |
 | `check FLEET` | Check generated configuration and separation |
@@ -179,6 +207,8 @@ The registry lives in `$TINYSTACK_FLEET_STATE_DIR`, or
 `$XDG_STATE_HOME/tinystack-fleet`, or `~/.local/state/tinystack-fleet`.
 
 An app can set `port`, `public_url` (HTTPS origin) and `site_url`.
+The [included example](examples/fleet.json) has no `prefix` field, so the quick
+start passes `--prefix demo` on the command line.
 
 ## Pinned template
 
@@ -229,6 +259,58 @@ and network are always removed.
 
 Run verification daily with cron or systemd: see [docs/backup-timer.md](docs/backup-timer.md).
 
+## Preview limitations
+
+TinyStack Fleet is a preview and is **not ready for production**. There is no
+promise of stability: commands, configuration and the backup format may change
+between versions.
+
+### What `verify` checks
+
+- **Checksums.** The archive can be read, and the SHA-256 checksums of the
+  database dump, roles and storage files match the backup manifest.
+- **Full database restore.** `pg_restore` restores the whole dump into a
+  temporary isolated Postgres container, stopping on the first error. Database
+  roles are restored first (errors for roles that already exist are ignored).
+- **Table row counts.** Every recorded table exists and has the same number of
+  rows as before the backup.
+- **Auth users.** The count and IDs of users in `auth.users` match.
+- **Row level security.** RLS policies match the recorded ones, and RLS is still
+  enabled on the same tables. A read probe for sample users (up to 5) and anon
+  on up to 25 tables checks that private rows are visible to their owner and
+  hidden from other users and anon. This probe can report SKIP when there is no
+  suitable sample data.
+- **Storage objects and files.** The restored `storage.objects` rows match the
+  manifest and correspond to the files in the backup. Each storage file's
+  SHA-256 is compared with the value recorded at backup time. The check does not
+  upload the files back into a running Storage service.
+- **Restore time.** The report shows how long it took to start the temporary
+  Postgres and restore the database.
+
+### What `verify` does not check yet
+
+- **Edge Functions code.** The functions volume is not backed up or restored.
+- **Realtime configuration.** Realtime settings and behaviour are not verified.
+- **Secrets in `.env`.** Passwords, JWT secrets and other `.env` values are not
+  backed up. Save each app's `.env` separately in a secure place.
+- **Studio and Meta state.** Studio data and postgres-meta state are not verified.
+- **Logical, app-level correctness.** Matching row counts do not prove that every
+  value is correct. It does not start the full stack, sign users in through Auth,
+  or run your application.
+- **Large database performance.** Restore time, memory and disk use have not been
+  measured on large databases.
+- **Point-in-time recovery.** Only the snapshot taken by a backup can be verified.
+- **Multi-user registry.** The registry is per Linux user by default. Several
+  users sharing one server are not coordinated automatically.
+
+**Backup archives are not encrypted.** They contain user data and uploaded files.
+The file mode is 0600, but anyone who can read or copy an archive can read its
+contents. Store archives securely and restrict access to them. Encryption is on
+the [roadmap](#roadmap).
+
+Live testing has been done on one Docker Desktop setup with two small apps.
+Realtime, Functions, pooler and HTTPS through Caddy have not been tested live.
+
 ## Related projects
 
 [Supascale](https://github.com/LambdaSoftworks/Supascale),
@@ -237,7 +319,8 @@ Run verification daily with cron or systemd: see [docs/backup-timer.md](docs/bac
 verification is not unique to TinyStack Fleet. SBfleet, for example, manages
 separate self-hosted stacks and offers encrypted backups with restore checks.
 TinyStack Fleet focuses on small apps with only the services they need, and on
-regular restore checks of each whole self-hosted Supabase project: auth users,
+regular restore checks of each self-hosted Supabase project's database and
+storage files: auth users,
 data access rights that are actually enforced, and real storage files.
 
 ## Roadmap
