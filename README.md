@@ -5,6 +5,8 @@ that are checked by actually restoring them.**
 
 ![Restore drill: PASS for a good backup, FAIL for a truncated dump and a missing storage file](docs/demo.gif)
 
+*Real recording from a Docker Desktop run (waiting time between outputs is shortened in the GIF; real restore times are printed).*
+
 ## The problem
 
 Running several small apps with self-hosted Supabase means copying the official
